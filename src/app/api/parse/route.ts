@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parsePdfBuffer } from "@/lib/pdf-parser";
+import { validateResumeText } from "@/lib/resumeValidator";
 import mammoth from "mammoth";
 import { applyRateLimit } from "@/lib/rate-limit";
 import { isSameOriginBrowserRequest, verifyRequestUser } from "@/lib/serverAuth";
@@ -57,7 +58,19 @@ export async function POST(req: NextRequest) {
     // Clean up the text a bit
     extractedText = extractedText.replace(/\n\s*\n/g, '\n\n').trim();
 
-    return NextResponse.json({ text: extractedText });
+    const validation = validateResumeText(extractedText);
+    if (!validation.isValid) {
+      return NextResponse.json(
+        {
+          error: validation.errors[0] || "Uploaded resume text could not be validated.",
+          code: "UNREADABLE_RESUME",
+          validation,
+        },
+        { status: 422 }
+      );
+    }
+
+    return NextResponse.json({ text: extractedText, validation });
   } catch (error: unknown) {
     console.error("Error parsing document:", error);
     const rawMsg = error instanceof Error ? error.message : "";
