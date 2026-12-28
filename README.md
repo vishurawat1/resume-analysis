@@ -1,63 +1,98 @@
-# AI Resume Analyzer SaaS 🚀
+# AI Resume Analyzer
 
-A full-stack, AI-powered Next.js application that evaluates resumes, scores them against job descriptions, and provides interactive, ATS-friendly enhancements. The platform features a premium UI, deep visual analytics, and a custom PDF generation engine that automatically converts unstructured resumes into strict, Harvard-style ATS formats.
+A full-stack resume analysis application built with Next.js and TypeScript. It evaluates resumes, compares them with target job descriptions, generates actionable improvement suggestions, and exports structured ATS-oriented PDFs.
 
-## 🌟 Core Features
+## Features
 
-- **Multi-Format Resume Parsing:** Upload and parse raw text from both PDF and DOCX files securely in the browser.
-- **Deep ATS Analytics:** Evaluates resumes holistically and against specific job descriptions. Visualizes strengths and weaknesses using interactive Radar Charts and section breakdowns.
-- **Interactive AI Improvement Engine:** Generates highly specific, metrics-driven bullet point replacements. Users can accept/reject suggestions in real-time, instantly modifying their draft.
-- **Dynamic PDF Generation:** Automatically maps flat unstructured text into a strict, standardized Harvard-style ATS resume template. Exports native, text-selectable PDFs directly from the browser.
-- **Intelligent Caching:** Implements a Firestore-backed AI caching layer to dramatically reduce API costs and latency when users rescan identical documents.
-- **Dark Mode & Premium UI:** Built with Tailwind CSS, Framer Motion, and Recharts for a dynamic, fully responsive, and professional SaaS experience.
+- Parse PDF and DOCX resumes.
+- Generate resume feedback and job-description alignment analysis.
+- Present strengths, weaknesses, keyword coverage, and score breakdowns.
+- Review and apply AI-generated bullet-point improvements.
+- Export a structured, text-selectable PDF resume.
+- Cache repeat AI requests using Firestore-backed prompt hashes.
+- Authenticate users with Firebase Authentication.
 
-## 🛠️ Technology Stack
+## Technology
 
-- **Frontend / Fullstack:** [Next.js 16 (App Router)](https://nextjs.org/), React 19, TypeScript
-- **Styling & UI:** Tailwind CSS, Framer Motion, Lucide-React
-- **Data Visualization:** Recharts (Radar, Radial, and Bar graphs)
-- **Backend Services:** Firebase (Authentication & Firestore Database)
-- **AI Integration:** Groq (Llama 3), with automated fallback to Gemini API for high-availability unstructured parsing.
-- **Document Processing:** `pdf-parse`, `mammoth` (Docx), `@react-pdf/renderer` (PDF Export)
+| Area | Stack |
+| --- | --- |
+| Application | Next.js App Router, React, TypeScript |
+| UI | Tailwind CSS, Framer Motion, Lucide |
+| Charts | Recharts |
+| Authentication and data | Firebase Authentication, Firestore |
+| AI providers | Groq, Gemini, OpenAI-compatible endpoints |
+| Document parsing | pdf-parse, mammoth |
+| PDF generation | @react-pdf/renderer |
 
-## 🏗️ Architecture Highlights
+## AI request flow
 
-### The AI Pipeline
-The AI layer uses an intelligent orchestration service (`src/services/aiService.ts`) which intercepts requests before sending them to the LLM. 
-1. **Cache Check:** Verifies if a SHA-256 hash of the exact prompt exists in Firestore.
-2. **Primary Execution:** Calls Groq's insanely fast inference endpoint.
-3. **Structured Output:** Forces the LLM to return strict, heavily constrained JSON payloads (Strengths, Weaknesses, Scores, Keyword Density, Exact Substring Replacements).
-4. **Fallback:** Falls back to OpenRouter/Gemini in case of latency or strict rate limits.
+1. The application prepares a structured analysis request from the resume and optional job description.
+2. A SHA-256 prompt hash is used to check the Firestore cache.
+3. On a cache miss, the server calls the configured AI provider.
+4. The response is validated and normalized into the application's expected structure.
+5. The UI displays analysis results and editable improvement suggestions.
 
-### Structured ATS PDF Engine
-Standardizing unstructured resumes into a single ATS format is a notoriously difficult computer science problem. This app solves it by:
-1. Sending the flat, optimized text array to a background AI parser (`/api/build-resume`).
-2. Mapping the output into a strict TypeScript interface (`ResumeData`).
-3. Feeding the structured JSON into `@react-pdf/renderer` to draw a flawless, one-column, Times New Roman, ATS-friendly layout.
+Provider availability and response quality depend on the configured API and its current limits.
 
-## 🔒 Security
+## Security model
 
-- **Payload Protection:** All API routes (`/api/*`) are secured against memory exhaustion attacks (5MB file size hard limits, 20,000 character string limits).
-- **Client-Side Secrets Isolation:** AI API keys are strictly executed server-side.
-- **Rate Limiting:** In-memory request tracking prevents DDoS and API quota drainage.
-- **Database Rules:** Strict Firestore Security Rules ensure users can only ever access their own `data/resume` collections, and blocks the frontend from accessing the backend `ai-cache`.
+- Keep AI provider secrets and service-account credentials on the server.
+- Do not expose private keys through `NEXT_PUBLIC_*` variables.
+- Configure Firestore security rules before using real user data.
+- Keep local environment files out of Git.
+- Apply suitable rate limits at the deployment or API gateway layer; in-memory limits do not provide shared enforcement across multiple server instances.
 
-## 🚀 Getting Started
+## Run locally
 
-1. Clone the repository
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Set up your `.env.local` file with the following keys:
-   ```env
-   GEMINI_API_KEY=your_key
-   GROQ_API_KEY=your_key
-   NEXT_PUBLIC_FIREBASE_API_KEY=your_key
-   # ... add remaining Firebase config keys
-   ```
-4. Start the development server:
-   ```bash
-   npm run dev
-   ```
-5. Open `http://localhost:3000` to interact with the platform.
+### Requirements
+- Node.js compatible with the installed Next.js version
+- npm
+- Firebase project
+- At least one supported AI provider API key
+
+### Install
+
+```bash
+git clone https://github.com/vishurawat1/resume-analysis.git
+cd resume-analysis
+npm install
+```
+
+### Configure environment
+
+Copy the example file:
+
+```bash
+cp .env.example .env.local
+```
+
+Fill in the required values for your Firebase project and at least one AI provider. Optional integrations can remain unset if you are not using those features.
+
+**Never commit `.env.local` or real provider credentials.** The committed `.env.example` should contain variable names and safe placeholders only.
+
+### Start the development server
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+## Available scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Start the production server |
+| `npm run lint` | Run ESLint |
+| `npm run test:waterfall` | Run the AI provider waterfall test |
+
+## Project status
+
+This repository is an actively developed project. Verify provider configuration, Firebase rules, and deployment settings before using it with real personal documents or production users.
+
+## Links
+
+- [GitHub repository](https://github.com/vishurawat1/resume-analysis)
+- [Portfolio](https://rawwat.com)
