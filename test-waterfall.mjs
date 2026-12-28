@@ -9,12 +9,15 @@ async function testWaterfall() {
   console.log("       AI WATERFALL HEALTH CHECK         ");
   console.log("=========================================\n");
 
+  const activeProviders = [];
+
   // Tier 1: Google Gemini
   console.log("[Tier 1: Google Gemini]");
   try {
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
     const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
     const res = await model.generateContent("Respond with JSON: {\"status\": \"ok\", \"provider\": \"Google Gemini\"}");
+    activeProviders.push("Tier 1 (Gemini)");
     console.log("  Status: ACTIVE & OPERATIONAL");
     console.log("  Response:", res.response.text().trim());
   } catch (err) {
@@ -34,6 +37,7 @@ async function testWaterfall() {
       messages: [{ role: "user", content: "Respond with JSON: {\"status\": \"ok\", \"provider\": \"Groq\"}" }],
       response_format: { type: "json_object" }
     });
+    activeProviders.push("Tier 2 (Groq)");
     console.log("  Status: ACTIVE & OPERATIONAL");
     console.log("  Response:", res.choices[0]?.message?.content?.trim());
   } catch (err) {
@@ -53,6 +57,7 @@ async function testWaterfall() {
       messages: [{ role: "user", content: "Respond with JSON: {\"status\": \"ok\", \"provider\": \"OpenAI\"}" }],
       response_format: { type: "json_object" }
     });
+    activeProviders.push("Tier 3 (OpenAI)");
     console.log("  Status: ACTIVE & OPERATIONAL");
     console.log("  Response:", res.choices[0]?.message?.content?.trim());
   } catch (err) {
@@ -61,7 +66,11 @@ async function testWaterfall() {
   }
 
   console.log("\n=========================================");
-  console.log("Waterfall summary: Tier 1 (Gemini) and Tier 2 (Groq) are active and auto-failing over.");
+  if (activeProviders.length > 0) {
+    console.log(`Waterfall summary: ${activeProviders.join(", ")} active.`);
+  } else {
+    console.log("Waterfall summary: No AI providers are currently operational.");
+  }
   console.log("=========================================");
 }
 
