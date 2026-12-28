@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { MapPin, Globe, Compass, Rocket, AlertTriangle, CheckCircle2, Navigation, Settings2 } from "lucide-react";
+import { Globe, Compass, Rocket, AlertTriangle, CheckCircle2, Navigation, Settings2 } from "lucide-react";
 
 export interface LocationIntelligence {
   candidateLocation: string;

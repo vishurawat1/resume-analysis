@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, Layers, Activity } from "lucide-react";
+import { ShieldCheck, ShieldAlert, CheckCircle2, AlertTriangle, Activity } from "lucide-react";
 
 export interface CompanyIntelligence {
   name: string;
@@ -26,8 +26,6 @@ export function CompanyIntelligenceCard({ data }: { data?: CompanyIntelligence }
   const isCaution =
     !isSuspicious &&
     (data.legitimacyScore < 75 || data.legitimacyStatus?.toLowerCase().includes("caution") || (data.redFlags && data.redFlags.length > 0));
-
-  const isVerified = !isSuspicious && !isCaution;
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 shadow-sm flex flex-col justify-between space-y-5">

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { motion } from "framer-motion";
-import { Sparkles, Download, ArrowRight, Layers, FileUp, ShieldCheck } from "lucide-react";
+import { Sparkles, Download, ArrowRight, Layers, FileUp } from "lucide-react";
 
 const STEPS = [
   {

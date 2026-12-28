@@ -1,6 +1,71 @@
 'use client';
 import { useEffect, useRef } from 'react';
 
+type WebGLContextAny = WebGLRenderingContext | WebGL2RenderingContext;
+
+interface RGBColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface PointerState {
+  id: number;
+  texcoordX: number;
+  texcoordY: number;
+  prevTexcoordX: number;
+  prevTexcoordY: number;
+  deltaX: number;
+  deltaY: number;
+  down: boolean;
+  moved: boolean;
+  color: RGBColor;
+}
+
+interface TexFormat {
+  internalFormat: number;
+  format: number;
+}
+
+interface FBO {
+  texture: WebGLTexture | null;
+  fbo: WebGLFramebuffer | null;
+  width: number;
+  height: number;
+  texelSizeX: number;
+  texelSizeY: number;
+  attach: (id: number) => number;
+}
+
+interface DoubleFBO {
+  width: number;
+  height: number;
+  texelSizeX: number;
+  texelSizeY: number;
+  read: FBO;
+  write: FBO;
+  swap: () => void;
+}
+
+interface SplashCursorProps {
+  SIM_RESOLUTION?: number;
+  DYE_RESOLUTION?: number;
+  CAPTURE_RESOLUTION?: number;
+  DENSITY_DISSIPATION?: number;
+  VELOCITY_DISSIPATION?: number;
+  PRESSURE?: number;
+  PRESSURE_ITERATIONS?: number;
+  CURL?: number;
+  SPLAT_RADIUS?: number;
+  SPLAT_FORCE?: number;
+  SHADING?: boolean;
+  COLOR_UPDATE_SPEED?: number;
+  BACK_COLOR?: RGBColor;
+  TRANSPARENT?: boolean;
+  RAINBOW_MODE?: boolean;
+  COLOR?: string;
+}
+
 export default function SplashCursor({
   SIM_RESOLUTION = 128,
   DYE_RESOLUTION = 1440,
@@ -18,7 +83,7 @@ export default function SplashCursor({
   TRANSPARENT = true,
   RAINBOW_MODE = true,
   COLOR = '#ff0000'
-}) {
+}: SplashCursorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationFrameId = useRef<number | null>(null);
   const colorRef = useRef(COLOR);
@@ -30,24 +95,27 @@ export default function SplashCursor({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const activeCanvas = canvas;
 
     // Track if the effect is still active for cleanup
     let isActive = true;
 
-    function pointerPrototype(this: any) {
-      this.id = -1;
-      this.texcoordX = 0;
-      this.texcoordY = 0;
-      this.prevTexcoordX = 0;
-      this.prevTexcoordY = 0;
-      this.deltaX = 0;
-      this.deltaY = 0;
-      this.down = false;
-      this.moved = false;
-      this.color = [0, 0, 0];
+    function createPointer(): PointerState {
+      return {
+        id: -1,
+        texcoordX: 0,
+        texcoordY: 0,
+        prevTexcoordX: 0,
+        prevTexcoordY: 0,
+        deltaX: 0,
+        deltaY: 0,
+        down: false,
+        moved: false,
+        color: { r: 0, g: 0, b: 0 }
+      };
     }
 
-    let config = {
+    const config = {
       SIM_RESOLUTION,
       DYE_RESOLUTION,
       CAPTURE_RESOLUTION,
@@ -67,54 +135,67 @@ export default function SplashCursor({
       COLOR
     };
 
-    let pointers: any[] = [new (pointerPrototype as any)()];
+    const pointers: PointerState[] = [createPointer()];
 
-    const { gl, ext } = getWebGLContext(canvas);
+    const contextResult = getWebGLContext(activeCanvas);
+    if (!contextResult) return;
+    const { gl, ext } = contextResult;
+
     if (!ext.supportLinearFiltering) {
       config.DYE_RESOLUTION = 256;
       config.SHADING = false;
     }
 
-    function getWebGLContext(canvas: HTMLCanvasElement) {
-      const params = {
+    function getWebGLContext(targetCanvas: HTMLCanvasElement) {
+      const params: WebGLContextAttributes = {
         alpha: true,
         depth: false,
         stencil: false,
         antialias: false,
         preserveDrawingBuffer: false
       };
-      let gl: any = canvas.getContext('webgl2', params);
-      const isWebGL2 = !!gl;
-      if (!isWebGL2) gl = canvas.getContext('webgl', params) || canvas.getContext('experimental-webgl', params);
-
-      let halfFloat;
-      let supportLinearFiltering;
-      if (isWebGL2) {
-        gl.getExtension('EXT_color_buffer_float');
-        supportLinearFiltering = gl.getExtension('OES_texture_float_linear');
-      } else {
-        halfFloat = gl.getExtension('OES_texture_half_float');
-        supportLinearFiltering = gl.getExtension('OES_texture_half_float_linear');
+      let glCtx: WebGLContextAny | null = targetCanvas.getContext('webgl2', params) as WebGL2RenderingContext | null;
+      const isWebGL2 = !!glCtx;
+      if (!isWebGL2) {
+        glCtx =
+          (targetCanvas.getContext('webgl', params) as WebGLRenderingContext | null) ||
+          (targetCanvas.getContext('experimental-webgl', params) as WebGLRenderingContext | null);
       }
-      gl.clearColor(0.0, 0.0, 0.0, 1.0);
+      if (!glCtx) return null;
 
-      const halfFloatTexType = isWebGL2 ? gl.HALF_FLOAT : halfFloat && halfFloat.HALF_FLOAT_OES;
-      let formatRGBA;
-      let formatRG;
-      let formatR;
+      let halfFloat: OES_texture_half_float | null = null;
+      let supportLinearFiltering: OES_texture_float_linear | OES_texture_half_float_linear | null = null;
+      if (isWebGL2) {
+        glCtx.getExtension('EXT_color_buffer_float');
+        supportLinearFiltering = glCtx.getExtension('OES_texture_float_linear');
+      } else {
+        halfFloat = glCtx.getExtension('OES_texture_half_float');
+        supportLinearFiltering = glCtx.getExtension('OES_texture_half_float_linear');
+      }
+      glCtx.clearColor(0.0, 0.0, 0.0, 1.0);
+
+      const gl2 = glCtx as WebGL2RenderingContext;
+      const halfFloatTexType = isWebGL2
+        ? gl2.HALF_FLOAT
+        : halfFloat
+        ? halfFloat.HALF_FLOAT_OES
+        : glCtx.UNSIGNED_BYTE;
+      let formatRGBA: TexFormat | null;
+      let formatRG: TexFormat | null;
+      let formatR: TexFormat | null;
 
       if (isWebGL2) {
-        formatRGBA = getSupportedFormat(gl, gl.RGBA16F, gl.RGBA, halfFloatTexType);
-        formatRG = getSupportedFormat(gl, gl.RG16F, gl.RG, halfFloatTexType);
-        formatR = getSupportedFormat(gl, gl.R16F, gl.RED, halfFloatTexType);
+        formatRGBA = getSupportedFormat(glCtx, gl2.RGBA16F, glCtx.RGBA, halfFloatTexType);
+        formatRG = getSupportedFormat(glCtx, gl2.RG16F, gl2.RG, halfFloatTexType);
+        formatR = getSupportedFormat(glCtx, gl2.R16F, gl2.RED, halfFloatTexType);
       } else {
-        formatRGBA = getSupportedFormat(gl, gl.RGBA, gl.RGBA, halfFloatTexType);
-        formatRG = getSupportedFormat(gl, gl.RGBA, gl.RGBA, halfFloatTexType);
-        formatR = getSupportedFormat(gl, gl.RGBA, gl.RGBA, halfFloatTexType);
+        formatRGBA = getSupportedFormat(glCtx, glCtx.RGBA, glCtx.RGBA, halfFloatTexType);
+        formatRG = getSupportedFormat(glCtx, glCtx.RGBA, glCtx.RGBA, halfFloatTexType);
+        formatR = getSupportedFormat(glCtx, glCtx.RGBA, glCtx.RGBA, halfFloatTexType);
       }
 
       return {
-        gl,
+        gl: glCtx,
         ext: {
           formatRGBA,
           formatRG,
@@ -125,13 +206,19 @@ export default function SplashCursor({
       };
     }
 
-    function getSupportedFormat(gl: any, internalFormat: any, format: any, type: any): any {
-      if (!supportRenderTextureFormat(gl, internalFormat, format, type)) {
+    function getSupportedFormat(
+      glCtx: WebGLContextAny,
+      internalFormat: number,
+      format: number,
+      type: number
+    ): TexFormat | null {
+      if (!supportRenderTextureFormat(glCtx, internalFormat, format, type)) {
+        const gl2 = glCtx as WebGL2RenderingContext;
         switch (internalFormat) {
-          case gl.R16F:
-            return getSupportedFormat(gl, gl.RG16F, gl.RG, type);
-          case gl.RG16F:
-            return getSupportedFormat(gl, gl.RGBA16F, gl.RGBA, type);
+          case gl2.R16F:
+            return getSupportedFormat(glCtx, gl2.RG16F, gl2.RG, type);
+          case gl2.RG16F:
+            return getSupportedFormat(glCtx, gl2.RGBA16F, glCtx.RGBA, type);
           default:
             return null;
         }
@@ -139,41 +226,46 @@ export default function SplashCursor({
       return { internalFormat, format };
     }
 
-    function supportRenderTextureFormat(gl: any, internalFormat: any, format: any, type: any) {
-      const texture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 4, 4, 0, format, type, null);
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-      return status === gl.FRAMEBUFFER_COMPLETE;
+    function supportRenderTextureFormat(
+      glCtx: WebGLContextAny,
+      internalFormat: number,
+      format: number,
+      type: number
+    ): boolean {
+      const texture = glCtx.createTexture();
+      glCtx.bindTexture(glCtx.TEXTURE_2D, texture);
+      glCtx.texParameteri(glCtx.TEXTURE_2D, glCtx.TEXTURE_MIN_FILTER, glCtx.NEAREST);
+      glCtx.texParameteri(glCtx.TEXTURE_2D, glCtx.TEXTURE_MAG_FILTER, glCtx.NEAREST);
+      glCtx.texParameteri(glCtx.TEXTURE_2D, glCtx.TEXTURE_WRAP_S, glCtx.CLAMP_TO_EDGE);
+      glCtx.texParameteri(glCtx.TEXTURE_2D, glCtx.TEXTURE_WRAP_T, glCtx.CLAMP_TO_EDGE);
+      glCtx.texImage2D(glCtx.TEXTURE_2D, 0, internalFormat, 4, 4, 0, format, type, null);
+      const fbo = glCtx.createFramebuffer();
+      glCtx.bindFramebuffer(glCtx.FRAMEBUFFER, fbo);
+      glCtx.framebufferTexture2D(glCtx.FRAMEBUFFER, glCtx.COLOR_ATTACHMENT0, glCtx.TEXTURE_2D, texture, 0);
+      const status = glCtx.checkFramebufferStatus(glCtx.FRAMEBUFFER);
+      return status === glCtx.FRAMEBUFFER_COMPLETE;
     }
 
     class Material {
-      vertexShader: any;
-      fragmentShaderSource: any;
-      programs: any[];
-      activeProgram: any;
-      uniforms: any;
-      
-      constructor(vertexShader: any, fragmentShaderSource: any) {
+      vertexShader: WebGLShader | null;
+      fragmentShaderSource: string;
+      programs: Record<number, WebGLProgram | null>;
+      activeProgram: WebGLProgram | null;
+      uniforms: Record<string, WebGLUniformLocation | null>;
+
+      constructor(vertexShader: WebGLShader | null, fragmentShaderSource: string) {
         this.vertexShader = vertexShader;
         this.fragmentShaderSource = fragmentShaderSource;
-        this.programs = [];
+        this.programs = {};
         this.activeProgram = null;
-        this.uniforms = [];
+        this.uniforms = {};
       }
-      setKeywords(keywords: any) {
+      setKeywords(keywords: string[]) {
         let hash = 0;
         for (let i = 0; i < keywords.length; i++) hash += hashCode(keywords[i]);
-        let program = this.programs[hash];
+        let program = this.programs[hash] ?? null;
         if (program == null) {
-          let fragmentShader = compileShader(gl.FRAGMENT_SHADER, this.fragmentShaderSource, keywords);
+          const fragmentShader = compileShader(gl.FRAGMENT_SHADER, this.fragmentShaderSource, keywords);
           program = createProgram(this.vertexShader, fragmentShader);
           this.programs[hash] = program;
         }
@@ -187,10 +279,10 @@ export default function SplashCursor({
     }
 
     class Program {
-      uniforms: any;
-      program: any;
-      
-      constructor(vertexShader: any, fragmentShader: any) {
+      uniforms: Record<string, WebGLUniformLocation | null>;
+      program: WebGLProgram | null;
+
+      constructor(vertexShader: WebGLShader | null, fragmentShader: WebGLShader | null) {
         this.uniforms = {};
         this.program = createProgram(vertexShader, fragmentShader);
         this.uniforms = getUniforms(this.program);
@@ -200,8 +292,9 @@ export default function SplashCursor({
       }
     }
 
-    function createProgram(vertexShader: any, fragmentShader: any) {
-      let program = gl.createProgram();
+    function createProgram(vertexShader: WebGLShader | null, fragmentShader: WebGLShader | null): WebGLProgram | null {
+      const program = gl.createProgram();
+      if (!program || !vertexShader || !fragmentShader) return program;
       gl.attachShader(program, vertexShader);
       gl.attachShader(program, fragmentShader);
       gl.linkProgram(program);
@@ -209,29 +302,33 @@ export default function SplashCursor({
       return program;
     }
 
-    function getUniforms(program: any) {
-      let uniforms: any = [];
-      let uniformCount = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    function getUniforms(program: WebGLProgram | null): Record<string, WebGLUniformLocation | null> {
+      const uniforms: Record<string, WebGLUniformLocation | null> = {};
+      if (!program) return uniforms;
+      const uniformCount = Number(gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) || 0);
       for (let i = 0; i < uniformCount; i++) {
-        let uniformName = gl.getActiveUniform(program, i).name;
-        uniforms[uniformName] = gl.getUniformLocation(program, uniformName);
+        const info = gl.getActiveUniform(program, i);
+        if (info) {
+          uniforms[info.name] = gl.getUniformLocation(program, info.name);
+        }
       }
       return uniforms;
     }
 
-    function compileShader(type: any, source: any, keywords?: any) {
+    function compileShader(type: number, source: string, keywords?: string[] | null): WebGLShader | null {
       source = addKeywords(source, keywords);
       const shader = gl.createShader(type);
+      if (!shader) return null;
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.trace(gl.getShaderInfoLog(shader));
       return shader;
     }
 
-    function addKeywords(source: any, keywords: any) {
+    function addKeywords(source: string, keywords?: string[] | null): string {
       if (!keywords) return source;
       let keywordsString = '';
-      keywords.forEach((keyword: any) => {
+      keywords.forEach((keyword) => {
         keywordsString += '#define ' + keyword + '\n';
       });
       return keywordsString + source;
@@ -539,7 +636,7 @@ export default function SplashCursor({
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.enableVertexAttribArray(0);
-      return (target: any, clear = false) => {
+      return (target: FBO | null, clear = false) => {
         if (target == null) {
           gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -555,7 +652,11 @@ export default function SplashCursor({
       };
     })();
 
-    let dye: any, velocity: any, divergence: any, curl: any, pressure: any;
+    let dye: DoubleFBO | undefined;
+    let velocity: DoubleFBO | undefined;
+    let divergence: FBO | undefined;
+    let curl: FBO | undefined;
+    let pressure: DoubleFBO | undefined;
 
     const copyProgram = new Program(baseVertexShader, copyShader);
     const clearProgram = new Program(baseVertexShader, clearShader);
@@ -569,12 +670,13 @@ export default function SplashCursor({
     const displayMaterial = new Material(baseVertexShader, displayShaderSource);
 
     function initFramebuffers() {
-      let simRes = getResolution(config.SIM_RESOLUTION);
-      let dyeRes = getResolution(config.DYE_RESOLUTION);
+      const simRes = getResolution(config.SIM_RESOLUTION);
+      const dyeRes = getResolution(config.DYE_RESOLUTION);
       const texType = ext.halfFloatTexType;
       const rgba = ext.formatRGBA;
       const rg = ext.formatRG;
       const r = ext.formatR;
+      if (!rgba || !rg || !r) return;
       const filtering = ext.supportLinearFiltering ? gl.LINEAR : gl.NEAREST;
       gl.disable(gl.BLEND);
 
@@ -601,9 +703,16 @@ export default function SplashCursor({
       pressure = createDoubleFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
     }
 
-    function createFBO(w: any, h: any, internalFormat: any, format: any, type: any, param: any) {
+    function createFBO(
+      w: number,
+      h: number,
+      internalFormat: number,
+      format: number,
+      type: number,
+      param: number
+    ): FBO {
       gl.activeTexture(gl.TEXTURE0);
-      let texture = gl.createTexture();
+      const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, param);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, param);
@@ -611,14 +720,14 @@ export default function SplashCursor({
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, null);
 
-      let fbo = gl.createFramebuffer();
+      const fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
       gl.viewport(0, 0, w, h);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
-      let texelSizeX = 1.0 / w;
-      let texelSizeY = 1.0 / h;
+      const texelSizeX = 1.0 / w;
+      const texelSizeY = 1.0 / h;
       return {
         texture,
         fbo,
@@ -626,7 +735,7 @@ export default function SplashCursor({
         height: h,
         texelSizeX,
         texelSizeY,
-        attach(id: any) {
+        attach(id: number) {
           gl.activeTexture(gl.TEXTURE0 + id);
           gl.bindTexture(gl.TEXTURE_2D, texture);
           return id;
@@ -634,7 +743,14 @@ export default function SplashCursor({
       };
     }
 
-    function createDoubleFBO(w: any, h: any, internalFormat: any, format: any, type: any, param: any) {
+    function createDoubleFBO(
+      w: number,
+      h: number,
+      internalFormat: number,
+      format: number,
+      type: number,
+      param: number
+    ): DoubleFBO {
       let fbo1 = createFBO(w, h, internalFormat, format, type, param);
       let fbo2 = createFBO(w, h, internalFormat, format, type, param);
       return {
@@ -655,22 +771,38 @@ export default function SplashCursor({
           fbo2 = value;
         },
         swap() {
-          let temp = fbo1;
+          const temp = fbo1;
           fbo1 = fbo2;
           fbo2 = temp;
         }
       };
     }
 
-    function resizeFBO(target: any, w: any, h: any, internalFormat: any, format: any, type: any, param: any) {
-      let newFBO = createFBO(w, h, internalFormat, format, type, param);
+    function resizeFBO(
+      target: FBO,
+      w: number,
+      h: number,
+      internalFormat: number,
+      format: number,
+      type: number,
+      param: number
+    ): FBO {
+      const newFBO = createFBO(w, h, internalFormat, format, type, param);
       copyProgram.bind();
       gl.uniform1i(copyProgram.uniforms.uTexture, target.attach(0));
       blit(newFBO);
       return newFBO;
     }
 
-    function resizeDoubleFBO(target: any, w: any, h: any, internalFormat: any, format: any, type: any, param: any) {
+    function resizeDoubleFBO(
+      target: DoubleFBO,
+      w: number,
+      h: number,
+      internalFormat: number,
+      format: number,
+      type: number,
+      param: number
+    ): DoubleFBO {
       if (target.width === w && target.height === h) return target;
       target.read = resizeFBO(target.read, w, h, internalFormat, format, type, param);
       target.write = createFBO(w, h, internalFormat, format, type, param);
@@ -682,7 +814,7 @@ export default function SplashCursor({
     }
 
     function updateKeywords() {
-      let displayKeywords = [];
+      const displayKeywords: string[] = [];
       if (config.SHADING) displayKeywords.push('SHADING');
       displayMaterial.setKeywords(displayKeywords);
     }
@@ -704,7 +836,7 @@ export default function SplashCursor({
     }
 
     function calcDeltaTime() {
-      let now = Date.now();
+      const now = Date.now();
       let dt = (now - lastUpdateTime) / 1000;
       dt = Math.min(dt, 0.016666);
       lastUpdateTime = now;
@@ -712,28 +844,28 @@ export default function SplashCursor({
     }
 
     function resizeCanvas() {
-      let width = scaleByPixelRatio(canvas!.clientWidth);
-      let height = scaleByPixelRatio(canvas!.clientHeight);
-      if (canvas!.width !== width || canvas!.height !== height) {
-        canvas!.width = width;
-        canvas!.height = height;
+      const width = scaleByPixelRatio(activeCanvas.clientWidth);
+      const height = scaleByPixelRatio(activeCanvas.clientHeight);
+      if (activeCanvas.width !== width || activeCanvas.height !== height) {
+        activeCanvas.width = width;
+        activeCanvas.height = height;
         return true;
       }
       return false;
     }
 
-    function updateColors(dt: any) {
+    function updateColors(dt: number) {
       colorUpdateTimer += dt * config.COLOR_UPDATE_SPEED;
       if (colorUpdateTimer >= 1) {
         colorUpdateTimer = wrap(colorUpdateTimer, 0, 1);
-        pointers.forEach(p => {
+        pointers.forEach((p) => {
           p.color = generateColor();
         });
       }
     }
 
     function applyInputs() {
-      pointers.forEach(p => {
+      pointers.forEach((p) => {
         if (p.moved) {
           p.moved = false;
           splatPointer(p);
@@ -741,7 +873,8 @@ export default function SplashCursor({
       });
     }
 
-    function step(dt: any) {
+    function step(dt: number) {
+      if (!dye || !velocity || !divergence || !curl || !pressure) return;
       gl.disable(gl.BLEND);
       curlProgram.bind();
       gl.uniform2f(curlProgram.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY);
@@ -788,7 +921,7 @@ export default function SplashCursor({
       gl.uniform2f(advectionProgram.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY);
       if (!ext.supportLinearFiltering)
         gl.uniform2f(advectionProgram.uniforms.dyeTexelSize, velocity.texelSizeX, velocity.texelSizeY);
-      let velocityId = velocity.read.attach(0);
+      const velocityId = velocity.read.attach(0);
       gl.uniform1i(advectionProgram.uniforms.uVelocity, velocityId);
       gl.uniform1i(advectionProgram.uniforms.uSource, velocityId);
       gl.uniform1f(advectionProgram.uniforms.dt, dt);
@@ -805,41 +938,43 @@ export default function SplashCursor({
       dye.swap();
     }
 
-    function render(target: any) {
+    function render(target: FBO | null) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.enable(gl.BLEND);
       drawDisplay(target);
     }
 
-    function drawDisplay(target: any) {
-      let width = target == null ? gl.drawingBufferWidth : target.width;
-      let height = target == null ? gl.drawingBufferHeight : target.height;
+    function drawDisplay(target: FBO | null) {
+      if (!dye) return;
+      const width = target == null ? gl.drawingBufferWidth : target.width;
+      const height = target == null ? gl.drawingBufferHeight : target.height;
       displayMaterial.bind();
       if (config.SHADING) gl.uniform2f(displayMaterial.uniforms.texelSize, 1.0 / width, 1.0 / height);
       gl.uniform1i(displayMaterial.uniforms.uTexture, dye.read.attach(0));
       blit(target);
     }
 
-    function splatPointer(pointer: any) {
-      let dx = pointer.deltaX * config.SPLAT_FORCE;
-      let dy = pointer.deltaY * config.SPLAT_FORCE;
+    function splatPointer(pointer: PointerState) {
+      const dx = pointer.deltaX * config.SPLAT_FORCE;
+      const dy = pointer.deltaY * config.SPLAT_FORCE;
       splat(pointer.texcoordX, pointer.texcoordY, dx, dy, pointer.color);
     }
 
-    function clickSplat(pointer: any) {
+    function clickSplat(pointer: PointerState) {
       const color = generateColor();
       color.r *= 10.0;
       color.g *= 10.0;
       color.b *= 10.0;
-      let dx = 10 * (Math.random() - 0.5);
-      let dy = 30 * (Math.random() - 0.5);
+      const dx = 10 * (Math.random() - 0.5);
+      const dy = 30 * (Math.random() - 0.5);
       splat(pointer.texcoordX, pointer.texcoordY, dx, dy, color);
     }
 
-    function splat(x: any, y: any, dx: any, dy: any, color: any) {
+    function splat(x: number, y: number, dx: number, dy: number, color: RGBColor) {
+      if (!dye || !velocity) return;
       splatProgram.bind();
       gl.uniform1i(splatProgram.uniforms.uTarget, velocity.read.attach(0));
-      gl.uniform1f(splatProgram.uniforms.aspectRatio, canvas!.width / canvas!.height);
+      gl.uniform1f(splatProgram.uniforms.aspectRatio, activeCanvas.width / activeCanvas.height);
       gl.uniform2f(splatProgram.uniforms.point, x, y);
       gl.uniform3f(splatProgram.uniforms.color, dx, dy, 0.0);
       gl.uniform1f(splatProgram.uniforms.radius, correctRadius(config.SPLAT_RADIUS / 100.0));
@@ -852,18 +987,18 @@ export default function SplashCursor({
       dye.swap();
     }
 
-    function correctRadius(radius: any) {
-      let aspectRatio = canvas!.width / canvas!.height;
+    function correctRadius(radius: number) {
+      const aspectRatio = activeCanvas.width / activeCanvas.height;
       if (aspectRatio > 1) radius *= aspectRatio;
       return radius;
     }
 
-    function updatePointerDownData(pointer: any, id: any, posX: any, posY: any) {
+    function updatePointerDownData(pointer: PointerState, id: number, posX: number, posY: number) {
       pointer.id = id;
       pointer.down = true;
       pointer.moved = false;
-      pointer.texcoordX = posX / canvas!.width;
-      pointer.texcoordY = 1.0 - posY / canvas!.height;
+      pointer.texcoordX = posX / activeCanvas.width;
+      pointer.texcoordY = 1.0 - posY / activeCanvas.height;
       pointer.prevTexcoordX = pointer.texcoordX;
       pointer.prevTexcoordY = pointer.texcoordY;
       pointer.deltaX = 0;
@@ -871,34 +1006,34 @@ export default function SplashCursor({
       pointer.color = generateColor();
     }
 
-    function updatePointerMoveData(pointer: any, posX: any, posY: any, color: any) {
+    function updatePointerMoveData(pointer: PointerState, posX: number, posY: number, color: RGBColor) {
       pointer.prevTexcoordX = pointer.texcoordX;
       pointer.prevTexcoordY = pointer.texcoordY;
-      pointer.texcoordX = posX / canvas!.width;
-      pointer.texcoordY = 1.0 - posY / canvas!.height;
+      pointer.texcoordX = posX / activeCanvas.width;
+      pointer.texcoordY = 1.0 - posY / activeCanvas.height;
       pointer.deltaX = correctDeltaX(pointer.texcoordX - pointer.prevTexcoordX);
       pointer.deltaY = correctDeltaY(pointer.texcoordY - pointer.prevTexcoordY);
       pointer.moved = Math.abs(pointer.deltaX) > 0 || Math.abs(pointer.deltaY) > 0;
       pointer.color = color;
     }
 
-    function updatePointerUpData(pointer: any) {
+    function updatePointerUpData(pointer: PointerState) {
       pointer.down = false;
     }
 
-    function correctDeltaX(delta: any) {
-      let aspectRatio = canvas!.width / canvas!.height;
+    function correctDeltaX(delta: number) {
+      const aspectRatio = activeCanvas.width / activeCanvas.height;
       if (aspectRatio < 1) delta *= aspectRatio;
       return delta;
     }
 
-    function correctDeltaY(delta: any) {
-      let aspectRatio = canvas!.width / canvas!.height;
+    function correctDeltaY(delta: number) {
+      const aspectRatio = activeCanvas.width / activeCanvas.height;
       if (aspectRatio > 1) delta /= aspectRatio;
       return delta;
     }
 
-    function hexToRGB(hex: any) {
+    function hexToRGB(hex: string): RGBColor {
       let val = hex.replace('#', '');
       if (val.length === 3) val = val[0] + val[0] + val[1] + val[1] + val[2] + val[2];
       const r = parseInt(val.slice(0, 2), 16) / 255;
@@ -907,24 +1042,24 @@ export default function SplashCursor({
       return { r: r * 0.15, g: g * 0.15, b: b * 0.15 };
     }
 
-    function generateColor() {
+    function generateColor(): RGBColor {
       if (!config.RAINBOW_MODE) {
         return hexToRGB(colorRef.current);
       }
-      let c = HSVtoRGB(Math.random(), 1.0, 1.0);
+      const c = HSVtoRGB(Math.random(), 1.0, 1.0);
       c.r *= 0.15;
       c.g *= 0.15;
       c.b *= 0.15;
       return c;
     }
 
-    function HSVtoRGB(h: any, s: any, v: any) {
-      let r = 0, g = 0, b = 0, i, f, p, q, t;
-      i = Math.floor(h * 6);
-      f = h * 6 - i;
-      p = v * (1 - s);
-      q = v * (1 - f * s);
-      t = v * (1 - (1 - f) * s);
+    function HSVtoRGB(h: number, s: number, v: number): RGBColor {
+      let r = 0, g = 0, b = 0;
+      const i = Math.floor(h * 6);
+      const f = h * 6 - i;
+      const p = v * (1 - s);
+      const q = v * (1 - f * s);
+      const t = v * (1 - (1 - f) * s);
       switch (i % 6) {
         case 0:
           r = v;
@@ -962,13 +1097,13 @@ export default function SplashCursor({
       return { r, g, b };
     }
 
-    function wrap(value: any, min: any, max: any) {
+    function wrap(value: number, min: number, max: number) {
       const range = max - min;
       if (range === 0) return min;
       return ((value - min) % range) + min;
     }
 
-    function getResolution(resolution: any) {
+    function getResolution(resolution: number) {
       let aspectRatio = gl.drawingBufferWidth / gl.drawingBufferHeight;
       if (aspectRatio < 1) aspectRatio = 1.0 / aspectRatio;
       const min = Math.round(resolution);
@@ -977,12 +1112,12 @@ export default function SplashCursor({
       else return { width: min, height: max };
     }
 
-    function scaleByPixelRatio(input: any) {
+    function scaleByPixelRatio(input: number) {
       const pixelRatio = window.devicePixelRatio || 1;
       return Math.floor(input * pixelRatio);
     }
 
-    function hashCode(s: any) {
+    function hashCode(s: string) {
       if (s.length === 0) return 0;
       let hash = 0;
       for (let i = 0; i < s.length; i++) {
@@ -993,23 +1128,23 @@ export default function SplashCursor({
     }
 
     // Named event handlers for proper cleanup
-    function handleMouseDown(e: any) {
-      let pointer = pointers[0];
-      const rect = canvas!.getBoundingClientRect();
-      let posX = scaleByPixelRatio(e.clientX - rect.left);
-      let posY = scaleByPixelRatio(e.clientY - rect.top);
+    function handleMouseDown(e: MouseEvent) {
+      const pointer = pointers[0];
+      const rect = activeCanvas.getBoundingClientRect();
+      const posX = scaleByPixelRatio(e.clientX - rect.left);
+      const posY = scaleByPixelRatio(e.clientY - rect.top);
       updatePointerDownData(pointer, -1, posX, posY);
       clickSplat(pointer);
     }
 
     let firstMouseMoveHandled = false;
-    function handleMouseMove(e: any) {
-      let pointer = pointers[0];
-      const rect = canvas!.getBoundingClientRect();
-      let posX = scaleByPixelRatio(e.clientX - rect.left);
-      let posY = scaleByPixelRatio(e.clientY - rect.top);
+    function handleMouseMove(e: MouseEvent) {
+      const pointer = pointers[0];
+      const rect = activeCanvas.getBoundingClientRect();
+      const posX = scaleByPixelRatio(e.clientX - rect.left);
+      const posY = scaleByPixelRatio(e.clientY - rect.top);
       if (!firstMouseMoveHandled) {
-        let color = generateColor();
+        const color = generateColor();
         updatePointerMoveData(pointer, posX, posY, color);
         firstMouseMoveHandled = true;
       } else {
@@ -1017,31 +1152,31 @@ export default function SplashCursor({
       }
     }
 
-    function handleTouchStart(e: any) {
+    function handleTouchStart(e: TouchEvent) {
       const touches = e.targetTouches;
-      let pointer = pointers[0];
-      const rect = canvas!.getBoundingClientRect();
+      const pointer = pointers[0];
+      const rect = activeCanvas.getBoundingClientRect();
       for (let i = 0; i < touches.length; i++) {
-        let posX = scaleByPixelRatio(touches[i].clientX - rect.left);
-        let posY = scaleByPixelRatio(touches[i].clientY - rect.top);
+        const posX = scaleByPixelRatio(touches[i].clientX - rect.left);
+        const posY = scaleByPixelRatio(touches[i].clientY - rect.top);
         updatePointerDownData(pointer, touches[i].identifier, posX, posY);
       }
     }
 
-    function handleTouchMove(e: any) {
+    function handleTouchMove(e: TouchEvent) {
       const touches = e.targetTouches;
-      let pointer = pointers[0];
-      const rect = canvas!.getBoundingClientRect();
+      const pointer = pointers[0];
+      const rect = activeCanvas.getBoundingClientRect();
       for (let i = 0; i < touches.length; i++) {
-        let posX = scaleByPixelRatio(touches[i].clientX - rect.left);
-        let posY = scaleByPixelRatio(touches[i].clientY - rect.top);
+        const posX = scaleByPixelRatio(touches[i].clientX - rect.left);
+        const posY = scaleByPixelRatio(touches[i].clientY - rect.top);
         updatePointerMoveData(pointer, posX, posY, pointer.color);
       }
     }
 
-    function handleTouchEnd(e: any) {
+    function handleTouchEnd(e: TouchEvent) {
       const touches = e.changedTouches;
-      let pointer = pointers[0];
+      const pointer = pointers[0];
       for (let i = 0; i < touches.length; i++) {
         updatePointerUpData(pointer);
       }

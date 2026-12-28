@@ -1,6 +1,6 @@
 "use client";
 
-import { Briefcase, DollarSign, TrendingUp, Award } from "lucide-react";
+import { Briefcase, DollarSign } from "lucide-react";
 
 export interface SeniorityFit {
   candidateLevel: string;

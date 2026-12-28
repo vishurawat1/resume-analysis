@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Check, X, ArrowRight, TrendingUp } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 export interface Suggestion {
   original: string;

@@ -12,9 +12,7 @@ import {
   Zap,
   MapPin,
   Building2,
-  DollarSign,
-  Compass,
-  ArrowRight
+  DollarSign
 } from "lucide-react";
 
 const FEATURES = [
