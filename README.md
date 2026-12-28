@@ -86,6 +86,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run build` | Create a production build |
 | `npm run start` | Start the production server |
 | `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
 | `npm run test:waterfall` | Run the AI provider waterfall test |
 
 ## Project status
