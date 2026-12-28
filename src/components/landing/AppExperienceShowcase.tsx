@@ -234,7 +234,6 @@ export function AppExperienceShowcase() {
   const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const startTimeRef = useRef<number>(Date.now());
 
   // Dynamic autoplay progress ticker
   useEffect(() => {
