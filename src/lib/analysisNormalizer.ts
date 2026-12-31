@@ -114,19 +114,20 @@ function clampRoundedNumber(
   max: number,
   fallback: number
 ): number {
-  if (
-    value === null ||
-    value === undefined ||
-    value === "" ||
-    typeof value === "boolean"
-  ) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      return fallback;
+    }
+    const num = Number(trimmed);
+    return Number.isFinite(num)
+      ? Math.max(min, Math.min(max, Math.round(num)))
+      : fallback;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     return fallback;
   }
-  const num = Number(value);
-  if (!Number.isFinite(num)) {
-    return fallback;
-  }
-  return Math.max(min, Math.min(max, Math.round(num)));
+  return Math.max(min, Math.min(max, Math.round(value)));
 }
 
 function sanitizeStringArray(value: unknown, fallback: string[]): string[] {

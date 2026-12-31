@@ -250,4 +250,98 @@ describe("analysisNormalizer", () => {
     assert.equal(defaults.locationIntelligence.jobLocation, "As specified in job posting");
     assert.equal(defaults.companyIntelligence.name, "Target Organization");
   });
+
+  it("falls back safely on Infinity, -Infinity, NaN, booleans, empty or whitespace strings, and non-numeric values", () => {
+    const edgeValues = [
+      Infinity,
+      -Infinity,
+      NaN,
+      "Infinity",
+      "-Infinity",
+      "NaN",
+      true,
+      false,
+      "",
+      "   ",
+      "\t\n",
+      [],
+      [42],
+      {},
+      Symbol("score"),
+    ];
+
+    for (const value of edgeValues) {
+      const result = normalizeAnalysisResult({
+        overallScore: value,
+        sectionScores: {
+          Experience: value,
+          Skills: value,
+          Education: value,
+          Projects: value,
+          Formatting: value,
+          KeywordOptimization: value,
+        },
+        keywordAnalysis: { density: value },
+        improvementImpact: value,
+        companyIntelligence: { legitimacyScore: value },
+      });
+
+      const label = typeof value === "symbol" ? value.toString() : String(value);
+
+      assert.equal(result.overallScore, 70, `overallScore fallback failed for ${label}`);
+      assert.deepEqual(
+        result.sectionScores,
+        {
+          Experience: 70,
+          Skills: 70,
+          Education: 75,
+          Projects: 70,
+          Formatting: 85,
+          KeywordOptimization: 60,
+        },
+        `sectionScores fallback failed for ${label}`
+      );
+      assert.equal(result.keywordAnalysis.density, 60, `density fallback failed for ${label}`);
+      assert.equal(result.improvementImpact, 15, `improvementImpact fallback failed for ${label}`);
+      assert.equal(
+        result.companyIntelligence.legitimacyScore,
+        85,
+        `legitimacyScore fallback failed for ${label}`
+      );
+
+      for (const score of [
+        result.overallScore,
+        ...Object.values(result.sectionScores),
+        result.keywordAnalysis.density,
+        result.improvementImpact,
+        result.companyIntelligence.legitimacyScore,
+      ]) {
+        assert.equal(Number.isFinite(score), true, `non-finite score leaked for ${label}`);
+      }
+    }
+  });
+
+  it("parses finite numeric strings and normalizes negative zero cleanly", () => {
+    const result = normalizeAnalysisResult({
+      overallScore: -0,
+      sectionScores: {
+        Experience: " 88.6 ",
+        Skills: "105",
+        Education: "-12",
+        Projects: "0",
+      },
+      keywordAnalysis: { density: " 74.2 " },
+      improvementImpact: "2",
+      companyIntelligence: { legitimacyScore: "91.5" },
+    });
+
+    assert.equal(Object.is(result.overallScore, 0), true);
+    assert.equal(result.sectionScores.Experience, 89);
+    assert.equal(result.sectionScores.Skills, 100);
+    assert.equal(result.sectionScores.Education, 0);
+    assert.equal(result.sectionScores.Projects, 0);
+    assert.equal(result.keywordAnalysis.density, 74);
+    assert.equal(result.improvementImpact, 5);
+    assert.equal(result.companyIntelligence.legitimacyScore, 92);
+  });
 });
