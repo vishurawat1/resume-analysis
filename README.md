@@ -4,8 +4,8 @@ A full-stack resume analysis application built with Next.js and TypeScript. It e
 
 ## Features
 
-- Parse PDF and DOCX resumes.
-- Generate resume feedback and job-description alignment analysis.
+- Parse PDF and DOCX resumes with deterministic pre-analysis text quality validation (`src/lib/resumeValidator.ts`).
+- Generate resume feedback and job-description alignment analysis with strict payload normalization (`src/lib/analysisNormalizer.ts`).
 - Present strengths, weaknesses, keyword coverage, and score breakdowns.
 - Review and apply AI-generated bullet-point improvements.
 - Export a structured, text-selectable PDF resume.
@@ -26,11 +26,12 @@ A full-stack resume analysis application built with Next.js and TypeScript. It e
 
 ## AI request flow
 
-1. The application prepares a structured analysis request from the resume and optional job description.
-2. A SHA-256 prompt hash is used to check the Firestore cache.
-3. On a cache miss, the server calls the configured AI provider.
-4. The response is validated and normalized into the application's expected structure.
-5. The UI displays analysis results and editable improvement suggestions.
+1. `/api/parse` extracts text from PDF or DOCX uploads and runs deterministic validation (`validateResumeText`), returning HTTP `422` (`UNREADABLE_RESUME`) for empty, scanned-only, or corrupted files.
+2. `/api/analyze` re-validates `resumeText` before spending AI quota (`422` on invalid input), then prepares a structured analysis request from the resume and optional job description.
+3. A SHA-256 prompt hash is used to check the Firestore cache.
+4. On a cache miss, the server calls the configured AI provider waterfall.
+5. `normalizeAnalysisResult` rejects non-object AI responses (`502 INVALID_AI_PAYLOAD`), clamps numeric scores, and sanitizes suggestions and intelligence sections.
+6. The UI displays analysis results, validation diagnostics, and editable improvement suggestions.
 
 Provider availability and response quality depend on the configured API and its current limits.
 
@@ -86,6 +87,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | `npm run build` | Create a production build |
 | `npm run start` | Start the production server |
 | `npm run lint` | Run ESLint |
+| `npm test` | Run unit tests for resume validation and analysis normalization |
 | `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
 | `npm run test:waterfall` | Run the AI provider waterfall test |
 
