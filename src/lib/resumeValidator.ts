@@ -104,7 +104,7 @@ export function computeGarbledCharacterRatio(text: string): number {
     const isReadableAscii =
       (code >= 0x20 && code <= 0x7e) && /[a-zA-Z0-9.,;:!?'"()[\]{}/\\&%$#@*+=_-]/.test(ch);
     const isCommonUnicodePunctOrLetter =
-      /[\p{L}\p{N}•·–—’‘“”•₹€£¥°]/u.test(ch);
+      /[\p{L}\p{M}\p{N}•·–—’‘“”₹€£¥°]/u.test(ch);
 
     if (isReplacement || isControl || (!isReadableAscii && !isCommonUnicodePunctOrLetter)) {
       suspiciousChars += 1;

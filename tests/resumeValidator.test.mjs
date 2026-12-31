@@ -111,4 +111,71 @@ describe("resumeValidator", () => {
     });
     assert.equal(shortButAllowed.isValid, true);
   });
+
+  it("handles Unicode bullets, dashes, and NFC/NFD accented characters without inflating garbledRatio", () => {
+    const unicodeResume = `
+José García
+Zürich, Switzerland — jose.garcia@example.com — +41 44 555 0142
+
+Summary
+Développeur full-stack designing resilient résumé parsing services — fluent in English, Français, and Español.
+
+Experience
+Senior Engineer, Helvetia Cloud AG (2022 – Present)
+• Built ETL pipelines processing Jose\u0301 and Garci\u0301a customer records with NFC/NFD normalization and zero data loss.
+• Reduced API latency by 40% across São Paulo and Montréal edge nodes – verified with automated benchmarks.
+• Authored developer documentation and re\u0301sume\u0301 quality checks for €120k+ annual infrastructure savings.
+
+Skills
+TypeScript, Node.js, PostgreSQL, Docker, Kubernetes, GraphQL, Terraform, OpenTelemetry
+
+Education
+M.Sc. in Computer Science, ETH Zürich (2020)
+`;
+
+    const result = validateResumeText(unicodeResume);
+
+    assert.equal(result.garbledRatio, 0);
+    assert.equal(result.isValid, true);
+    assert.equal(result.status, "valid");
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.warnings, []);
+  });
+
+  it("rejects all-symbol noise and enforces the maxGarbledRatio boundary", () => {
+    const allSymbolNoise = Array.from({ length: 20 }, () => "□◆◇▲▼★☆■●○").join(" ");
+    const noiseResult = validateResumeText(allSymbolNoise);
+
+    assert.equal(noiseResult.garbledRatio, 1);
+    assert.equal(noiseResult.isValid, false);
+    assert.equal(noiseResult.status, "invalid");
+    assert.ok(noiseResult.errors.some((e) => e.includes("corrupted")));
+
+    // 100 non-whitespace characters across 20 space-separated tokens:
+    // exactly 35% suspicious characters passes (<= maxGarbledRatio), 36% fails (> maxGarbledRatio).
+    const buildBoundaryInput = (suspiciousCount) => {
+      const chars = "a".repeat(100 - suspiciousCount) + "□".repeat(suspiciousCount);
+      return chars.match(/.{5}/g).join(" ");
+    };
+
+    const atBoundary = validateResumeText(buildBoundaryInput(35));
+    assert.equal(atBoundary.garbledRatio, 0.35);
+    assert.equal(atBoundary.isValid, true);
+
+    const overBoundary = validateResumeText(buildBoundaryInput(36));
+    assert.equal(overBoundary.garbledRatio, 0.36);
+    assert.equal(overBoundary.isValid, false);
+    assert.equal(overBoundary.status, "invalid");
+    assert.ok(overBoundary.errors.some((e) => e.includes("corrupted")));
+  });
+
+  it("handles non-string runtime inputs gracefully without throwing", () => {
+    const result = validateResumeText(null);
+
+    assert.equal(result.isValid, false);
+    assert.equal(result.status, "invalid");
+    assert.equal(result.characterCount, 0);
+    assert.equal(result.wordCount, 0);
+    assert.equal(result.garbledRatio, 1);
+  });
 });
